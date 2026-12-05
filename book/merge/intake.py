@@ -1,11 +1,12 @@
 from dataclasses import asdict, dataclass
 
-from book.common import Problem, decode, encode, fields, identifier, nonempty_text
+from book.common import Pending, Problem, decode, encode, fields, identifier, nonempty_text
 from book.layout.placement import read_position
 from book.layout.rounds import read_round
 from book.merge.placement import accept_copy, accept_move
-from book.merge.receipts import (compare_request, finish_receipt, init_receipt_schema,
+from book.merge.receipts import (compare_request, discard_receipt, finish_receipt, init_receipt_schema,
                                  list_copy_dependents, read_receipt, save_pending_receipt)
+from book.merge import swaps
 from book.merge.text import accept_text_edit
 
 
@@ -150,14 +151,28 @@ def receive_operation(db, packet, is_sealed):
     if is_sealed(request.round_id):
         raise Problem('round_sealed', 409)
 
+    entry = request.data['target']['entry']
+    pending_swap = swaps.find_pending_swap(db, request.round_id, request.proof, entry)
+    if pending_swap is not None:
+        # A handoff in flight: nothing is written; the same packet is simply retried later.
+        raise Pending(swap=pending_swap)
+
     result = _receipt_fields(packet)
     data = request.data
-    entry = data['target']['entry']
+    is_edit = request.kind == 'edit'
+    if is_edit and swaps.is_stale_old_op(db, request.round_id, request.proof, entry, request.op):
+        # Pre-swap edits that were never formally closed are refused once the swap lands.
+        if prior is not None:
+            discard_receipt(db, request.op)
+        raise Problem('stale_swap_edit', 409, swap=swaps.find_handoff(db, request.round_id,
+                                                                       request.proof, entry)['swap'])
+
+    handoff = swaps.find_handoff(db, request.round_id, request.proof, entry)
     db.execute('SAVEPOINT intake_effect')
     try:
         dependency = _awaited_birth(db, request, grant)
         if dependency is None:
-            if request.kind == 'edit':
+            if is_edit:
                 outcome = accept_text_edit(db, request.round_id, entry, data['text'])
             elif request.kind == 'cut':
                 outcome = asdict(accept_move(db, layout, entry, data['column']))
@@ -172,6 +187,8 @@ def receive_operation(db, packet, is_sealed):
     finally:
         db.execute('RELEASE intake_effect')
 
+    if handoff is not None:
+        result['handoff'] = handoff
     if dependency is None:
         finish_receipt(db, packet, result)
     else:

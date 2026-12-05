@@ -23,6 +23,28 @@ class Problem(ValueError):
         return result
 
 
+class Pending(Problem):
+    """A request that is accepted for later retry but has no terminal result yet."""
+
+    def __init__(self, **payload):
+        super().__init__('pending', 202)
+        self._payload = {'status': 'pending', **payload}
+
+    def payload(self):
+        return self._payload
+
+
+def loopback_origin(value, field):
+    if not isinstance(value, str):
+        raise Problem('invalid_url', 400, field=field)
+    parts = urlsplit(value)
+    if (parts.scheme != 'http' or parts.hostname not in ('127.0.0.1', 'localhost')
+            or parts.username is not None or parts.path not in ('', '/')
+            or parts.query or parts.fragment):
+        raise Problem('invalid_url', 400, field=field)
+    return value
+
+
 def fields(value, required, optional=()):
     if not isinstance(value, dict):
         raise Problem('expected_object')

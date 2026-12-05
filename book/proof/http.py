@@ -6,6 +6,7 @@ from book.common import JsonHandler, LocalServer, Problem, fields, request_json,
 from book.proof.dispatch import init_dispatch_schema, read_operation
 from book.proof.draft import read_draft
 from book.proof.editing import copy_entry, cut_entry, edit_text
+from book.proof.handoff import commit_swap, init_handoff_schema, prepare_swap
 from book.proof.opening import init_opening_schema, open_proof, read_opening
 
 
@@ -49,6 +50,10 @@ class ProofRequestHandler(JsonHandler):
                     if operation is None:
                         raise Problem('unknown_operation', 404)
                     return operation.packet
+                case 'POST', ('swaps', 'prepare'):
+                    return prepare_swap(db, body)
+                case 'POST', ('swaps', 'commit'):
+                    return commit_swap(db, body)
                 case _:
                     raise Problem('unknown_route', 404)
 
@@ -61,6 +66,7 @@ def serve_proof(database, formal_url, port=0):
     with transaction(database, write=True) as db:
         init_opening_schema(db)
         init_dispatch_schema(db)
+        init_handoff_schema(db)
     return LocalServer(ProofRequestHandler, database, port, formal_url)
 
 

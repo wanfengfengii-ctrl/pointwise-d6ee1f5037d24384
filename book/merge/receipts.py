@@ -44,6 +44,11 @@ def finish_receipt(db, request, result):
     return result
 
 
+def discard_receipt(db, op):
+    """Remove a non-terminal pending receipt so a later rule can refuse the op outright."""
+    db.execute("DELETE FROM receipts WHERE op = ? AND status = 'pending'", (op,))
+
+
 def list_copy_dependents(db, op):
     rows = db.execute("SELECT * FROM receipts WHERE dependency = ? AND status = 'pending' ORDER BY op", (op,))
     return [_read(row) for row in rows]

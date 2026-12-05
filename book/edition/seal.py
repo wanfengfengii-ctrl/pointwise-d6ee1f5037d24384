@@ -3,6 +3,7 @@ from dataclasses import asdict, dataclass
 from book.common import Problem, decode, encode, fields, identifier
 from book.edition.eligibility import assess_seal_eligibility
 from book.layout.rounds import read_round
+from book.merge import swaps
 
 
 @dataclass(frozen=True)
@@ -53,6 +54,13 @@ def seal_edition(db, raw):
     read_round(db, round_id)
     if is_round_sealed(db, round_id):
         raise Problem('round_sealed', 409)
+    pending = swaps.list_pending_swap_ids(db, round_id)
+    if pending:
+        # Handoff still in flight; the request is recorded and retried once it settles.
+        result = {'request': request, 'round': round_id,
+                  'status': 'pending', 'open': pending}
+        _save_request(db, SealReceipt(request, round_id, result))
+        return SealReceipt(request, round_id, result)
     eligibility = assess_seal_eligibility(db, round_id)
     result = {'request': request, 'round': round_id}
     if eligibility.open_operations:
