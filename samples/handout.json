@@ -1,0 +1,20 @@
+{
+  "submission": {
+    "submission": "S",
+    "entries": [
+      {"entry": "X", "revision": "v1", "text": "陶瓶", "source": "藏品登记 A-17"},
+      {"entry": "Y", "revision": "v1", "text": "陶瓶", "source": "藏品登记 B-24"},
+      {"entry": "N", "revision": "v1", "text": "尾\n", "source": "讲义页尾底稿 C-03"}
+    ]
+  },
+  "layout": {
+    "round": "R",
+    "submission": "S",
+    "pages": [
+      {"page": "east-page", "columns": [{"column": "east", "width": 4, "height": 2}]},
+      {"page": "west-page", "columns": [{"column": "west", "width": 4, "height": 2}]}
+    ],
+    "placements": [{"entry": "X", "column": "east"}, {"entry": "Y", "column": "east"}]
+  },
+  "opening": {"round": "R", "proof": "P", "station": "desk"}
+}

@@ -1,0 +1,50 @@
+from tests.helpers import BookTestCase, labels
+
+
+class EditionTests(BookTestCase):
+    def test_seal_waits_for_open_intake(self):
+        self.prepare()
+        copy = self.operation('copy', 'M', 'X', copy='C', column='west')
+        edit = self.operation('edit', 'E', 'C', text='陶罐')
+        self.assertEqual(self.receive(edit)['status'], 'pending')
+        waiting = self.seal()
+        self.assertEqual(waiting, {'status': 'pending', 'request': 'press', 'round': 'R', 'open': ['E']})
+        self.assertEqual(self.call('/seals/press'), waiting)
+        self.assertEqual(self.call('/editions/print-R', status=404)['reason'], 'unknown_edition')
+        self.assertEqual(self.receive(copy)['status'], 'accepted')
+        self.assertEqual(self.seal(), waiting)
+        edit_receipt = self.receive(edit)
+        self.assertEqual(edit_receipt['status'], 'accepted')
+        final = self.seal()
+        self.assertEqual(final, {'status': 'sealed', 'request': 'press', 'round': 'R', 'edition': 'print-R'})
+        printout = self.call('/editions/print-R')
+        self.assertEqual(printout['seal'], final)
+        self.assertEqual(labels(printout['preview']),
+                         [('east', 'X', '陶瓶'), ('east', 'Y', '陶瓶'), ('west', 'C', '陶罐')])
+        self.assertEqual(self.seal(), final)
+        self.assertEqual(self.receive(edit), edit_receipt)
+        fresh = self.operation('edit', 'late', 'Y', text='陶杯')
+        self.assertEqual(self.receive(fresh, status=409)['reason'], 'round_sealed')
+        self.assertEqual(self.revise([{'column': 'east', 'width': 4, 'height': 3}],
+                                     status=409)['reason'], 'round_sealed')
+        self.assertEqual(self.call('/editions/print-R'), printout)
+
+    def test_frozen_readback_after_next_edition(self):
+        self.prepare()
+        move = self.operation('cut', 'M', 'X', column='west')
+        self.assertEqual(self.receive(move)['status'], 'accepted')
+        first = self.seal()
+        old = self.call(f"/editions/{first['edition']}")
+        self.assertEqual([page['page'] for page in old['preview']['pages']], ['east-page', 'west-page'])
+        self.assertEqual(labels(old['preview']), [('east', 'Y', '陶瓶'), ('west', 'X', '陶瓶')])
+        self.prepare('R2', 'P2')
+        edit = self.operation('edit', 'E2', 'X', proof='P2', text='陶杯')
+        self.assertEqual(self.receive(edit)['status'], 'accepted')
+        self.assertEqual(labels(self.preview('R2')), [('east', 'X', '陶杯'), ('east', 'Y', '陶瓶')])
+        self.assertEqual(self.seal('press-2', 'R2')['edition'], 'print-R2')
+        self.restart_formal()
+        self.assertEqual(self.call('/editions/print-R'), old)
+        self.assertEqual(self.call('/seals/press'), first)
+        self.assertEqual(self.seal(), first)
+        self.assertEqual(self.seal('press', 'R2', status=409)['reason'], 'seal_request_conflict')
+        self.assertEqual(self.call('/editions/print-R2')['preview'], self.preview('R2'))
